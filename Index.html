@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Аудио-пульт контрольных</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    html, body {
+      background-color: #000000;
+      color: #f4f4f5;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overscroll-behavior: none;
+      margin: 0;
+      padding: 0;
+    }
+    /* Custom minimalist range sliders for dark OLED UI */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #222222;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      border: 2px solid #000000;
+    }
+    .oled-card {
+      background-color: #121212;
+      border: 1px solid #222222;
+    }
+    .pulse-ring {
+      animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+    /* Hide scrollbars cleanly */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-black text-zinc-100 min-h-screen pb-24 selection:bg-emerald-500/30">
+
+  <!-- Toast notification container -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm font-medium text-zinc-100 shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 max-w-[90vw] text-center"></div>
+
+  <!-- Stealth / Pure Black Screen Overlay -->
+  <div id="stealthOverlay" class="fixed inset-0 z-[100] bg-black hidden flex-col items-center justify-end pb-12 select-none touch-none">
+    <div id="stealthHint" class="text-[11px] text-zinc-800 text-center px-6 transition-opacity duration-1000">
+      Удерживайте экран 2 сек. или нажмите 3 раза для выхода
+    </div>
+  </div>
+
+  <!-- Main App Container -->
+  <div class="max-w-md mx-auto px-4 pt-4 space-y-4">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between pt-1">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">Пульт контрольных</h1>
+        <p id="statusSubtitle" class="text-xs text-zinc-500">Микрофон выключен</p>
+      </div>
+      <button id="stealthBtn" class="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-800 active:scale-95 transition text-xs font-medium text-zinc-200">
+        <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />
+        </svg>
+        Чёрный экран
+      </button>
+    </header>
+
+    <!-- Section 1: Microphone & Beep Detector -->
+    <section class="oled-card rounded-3xl p-4 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <button id="micToggleBtn" class="flex-1 flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition font-semibold text-sm text-white">
+          <span id="micDot" class="w-2.5 h-2.5 rounded-full bg-white/80"></span>
+          <span id="micBtnText">Слушать микрофон</span>
+        </button>
+
+        <button id="calibrateBtn" class="py-3.5 px-4 rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-amber-500/50 active:scale-[0.98] transition text-sm font-medium text-amber-400 disabled:opacity-40" disabled>
+          Калибровка
+        </button>
+      </div>
+
+      <!-- Calibration Banner -->
+      <div id="calibrationBanner" class="hidden rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-300 flex items-center justify-between">
+        <span>Нажимайте кнопку на петле...</span>
+        <span id="calibrationTimer" class="font-mono font-bold text-amber-400">3.0с</span>
+      </div>
+
+      <!-- Minimalist FFT Spectrum Canvas -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
+          <span>Пик: <strong id="peakFreqLabel" class="text-zinc-200">— Гц</strong></span>
+          <span>Цель: <strong id="targetFreqBadge" class="text-emerald-400">1000 ±150 Гц</strong></span>
+          <span>Сигнал: <strong id="signalStrengthLabel" class="text-zinc-200">0%</strong></span>
+        </div>
+        <div class="relative w-full h-16 rounded-2xl bg-black border border-[#222] overflow-hidden">
+          <canvas id="spectrumCanvas" class="w-full h-full block"></canvas>
+        </div>
+      </div>
+
+      <!-- Detected Beeps Indicator & Simulation Row -->
+      <div class="flex items-center justify-between gap-3 pt-1">
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-zinc-500">Писки:</span>
+          <div class="flex items-center gap-1.5">
+            <span id="beepDot1" class="w-7 h-7 rounded-full border border-zinc-800 bg-black flex items-center justify-center text-xs font-semibold text-zinc-600 transition-all">1</span>
+            <span id="beepDot2" class="w-7 h-7 rounded-full border border-zinc-800 bg-black flex items-center justify-center text-xs font-semibold text-zinc-600 transition-all">2</span>
+            <span id="beepDot3" class="w-7 h-7 rounded-full border border-zinc-800 bg-black flex items-center justify-center text-xs font-semibold text-zinc-600 transition-all">3</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] text-zinc-500 mr-0.5">Тест:</span>
+          <button onclick="simulateBeeps(1)" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 active:bg-emerald-600 active:text-white text-xs font-medium text-zinc-300 transition">1</button>
+          <button onclick="simulateBeeps(2)" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 active:bg-emerald-600 active:text-white text-xs font-medium text-zinc-300 transition">2</button>
+          <button onclick="simulateBeeps(3)" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 active:bg-emerald-600 active:text-white text-xs font-medium text-zinc-300 transition">3</button>
+        </div>
+      </div>
+
+      <!-- Legend of 1/2/3 Beeps -->
+      <div class="grid grid-cols-3 gap-1.5 text-[11px] text-zinc-400 bg-black/60 rounded-2xl p-2 border border-[#1d1d1d]">
+        <div class="text-center"><span class="text-emerald-400 font-semibold">1 писк</span><br/>След. вопрос</div>
+        <div class="text-center border-x border-[#222]"><span class="text-amber-400 font-semibold">2 писка</span><br/>Сначала</div>
+        <div class="text-center"><span class="text-sky-400 font-semibold">3 писка</span><br/>След. контр.</div>
+      </div>
+
+      <!-- Collapsible Manual Tuning -->
+      <div class="border-t border-[#222] pt-2">
+        <button id="toggleSettingsBtn" class="w-full flex items-center justify-between py-1 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition">
+          <span>Тонкая настройка детектора</span>
+          <svg id="settingsChevron" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <div id="settingsPanel" class="hidden pt-3 space-y-3.5 text-xs">
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-zinc-400">Целевая частота</span>
+              <span id="valTargetFreq" class="font-mono text-zinc-200">1000 Гц</span>
+            </div>
+            <input id="inputTargetFreq" type="range" min="300" max="4000" step="25" value="1000" />
+          </div>
+
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-zinc-400">Допуск частоты (±)</span>
+              <span id="valTolerance" class="font-mono text-zinc-200">150 Гц</span>
+            </div>
+            <input id="inputTolerance" type="range" min="50" max="500" step="10" value="150" />
+          </div>
+
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-zinc-400">Порог срабатывания</span>
+              <span id="valThreshold" class="font-mono text-zinc-200">55%</span>
+            </div>
+            <input id="inputThreshold" type="range" min="15" max="95" step="1" value="55" />
+          </div>
+
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-zinc-400">Мин. длительность писка</span>
+              <span id="valMinDur" class="font-mono text-zinc-200">60 мс</span>
+            </div>
+            <input id="inputMinDur" type="range" min="20" max="300" step="10" value="60" />
+          </div>
+
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-zinc-400">Окно подсчёта серии</span>
+              <span id="valTapWindow" class="font-mono text-zinc-200">1400 мс</span>
+            </div>
+            <input id="inputTapWindow" type="range" min="700" max="2500" step="100" value="1400" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Now Playing & Playback Controls -->
+    <section class="oled-card rounded-3xl p-4 space-y-3.5">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div id="nowPlayingExam" class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold truncate">Контрольная 1</div>
+          <div id="nowPlayingTitle" class="text-sm font-semibold text-white truncate mt-0.5">Вопрос 1</div>
+        </div>
+        <span id="playbackStateBadge" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-zinc-800 text-zinc-400">Пауза</span>
+      </div>
+
+      <!-- Progress bar (for audio files) -->
+      <div class="space-y-1">
+        <div class="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+          <div id="audioProgressBar" class="h-full bg-emerald-500 w-0 transition-all duration-150"></div>
+        </div>
+        <div class="flex justify-between text-[10px] font-mono text-zinc-500">
+          <span id="audioCurrentTime">0:00</span>
+          <span id="audioDuration">0:00</span>
+        </div>
+      </div>
+
+      <!-- Main Controls -->
+      <div class="flex items-center justify-between gap-2">
+        <button id="playPauseBtn" class="flex-1 py-3 rounded-2xl bg-white text-black font-semibold text-sm active:scale-[0.98] transition flex items-center justify-center gap-2">
+          <svg id="playIcon" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          <span id="playPauseLabel">Воспроизвести</span>
+        </button>
+
+        <button id="restartBtn" class="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 text-zinc-300 active:scale-95 transition" title="Сначала">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+
+        <button id="nextBtn" class="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 text-zinc-300 active:scale-95 transition" title="Следующий вопрос">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Speed & Announce Toggle -->
+      <div class="flex items-center justify-between gap-2 pt-1 border-t border-[#222]">
+        <div class="flex items-center gap-1">
+          <button onclick="setSpeed(0.75)" data-speed="0.75" class="speed-btn px-2 py-1 rounded-xl text-[11px] font-mono border border-zinc-800 bg-black text-zinc-400">0.75x</button>
+          <button onclick="setSpeed(1)" data-speed="1" class="speed-btn px-2 py-1 rounded-xl text-[11px] font-mono border border-emerald-500/60 bg-emerald-500/15 text-emerald-300">1x</button>
+          <button onclick="setSpeed(1.25)" data-speed="1.25" class="speed-btn px-2 py-1 rounded-xl text-[11px] font-mono border border-zinc-800 bg-black text-zinc-400">1.25x</button>
+          <button onclick="setSpeed(1.5)" data-speed="1.5" class="speed-btn px-2 py-1 rounded-xl text-[11px] font-mono border border-zinc-800 bg-black text-zinc-400">1.5x</button>
+        </div>
+
+        <label class="flex items-center gap-2 cursor-pointer select-none">
+          <span class="text-[11px] text-zinc-400">Озвучивать №</span>
+          <input id="announceToggle" type="checkbox" checked class="sr-only peer" />
+          <div class="w-9 h-5 bg-zinc-800 rounded-full peer peer-checked:bg-emerald-600 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+        </label>
+      </div>
+    </section>
+
+    <!-- Section 3: Exams & Questions Manager -->
+    <section class="oled-card rounded-3xl p-4 space-y-3.5">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-white">Контрольные и вопросы</h2>
+        <button id="addExamBtn" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-emerald-400 active:scale-95 transition">
+          + Контрольная
+        </button>
+      </div>
+
+      <!-- Exam Tabs -->
+      <div id="examTabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+
+      <!-- Active Exam Actions -->
+      <div class="flex items-center gap-2">
+        <label class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 active:scale-[0.98] transition cursor-pointer">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span>Загрузить аудио</span>
+          <input id="audioUploadInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple class="hidden" />
+        </label>
+
+        <button id="toggleAddTextBtn" class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 active:scale-[0.98] transition">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Текст (TTS)</span>
+        </button>
+
+        <button id="deleteExamBtn" class="p-2.5 rounded-2xl bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 active:scale-95 transition" title="Удалить контрольную">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Inline Add Text Question Form -->
+      <div id="addTextForm" class="hidden space-y-2 p-3 rounded-2xl bg-black border border-[#222]">
+        <input id="newQTitle" type="text" placeholder="Название (напр. Вопрос 4)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+        <textarea id="newQText" rows="3" placeholder="Текст ответа для озвучки..." class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 resize-none"></textarea>
+        <div class="flex justify-end gap-2">
+          <button id="cancelAddTextBtn" class="px-3 py-1.5 rounded-xl text-xs text-zinc-400">Отмена</button>
+          <button id="saveTextQBtn" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-xs font-medium text-white">Добавить</button>
+        </div>
+      </div>
+
+      <!-- Questions List -->
+      <div id="questionsList" class="space-y-1.5 max-h-72 overflow-y-auto no-scrollbar"></div>
+    </section>
+
+  </div>
+
+  <!-- Hidden HTML5 Audio Element -->
+  <audio id="audioPlayer" playsinline></audio>
+
+  <script>
+    // =========================================================================
+    // STATE & DEFAULT DATA
+    // =========================================================================
+    const state = {
+      exams: [
+        {
+          id: 'exam-1',
+          name: 'Контрольная 1',
+          questions: [
+            {
+              id: 'q-1-1',
+              title: 'Вопрос 1. Закон Ома',
+              type: 'tts',
+              text: 'Сила тока на участке цепи прямо пропорциональна напряжению и обратно пропорциональна сопротивлению этого участка.'
+            },
+            {
+              id: 'q-1-2',
+              title: 'Вопрос 2. Первый закон Ньютона',
+              type: 'tts',
+              text: 'Существуют инерциальные системы отсчёта, относительно которых тело сохраняет состояние покоя или равномерного прямолинейного движения.'
+            },
+            {
+              id: 'q-1-3',
+              title: 'Вопрос 3. Закон сохранения энергии',
+              type: 'tts',
+              text: 'Полная механическая энергия замкнутой системы тел, между которыми действуют только консервативные силы, остаётся постоянной.'
+            }
+          ]
+        },
+        {
+          id: 'exam-2',
+          name: 'Контрольная 2',
+          questions: [
+            {
+              id: 'q-2-1',
+              title: 'Вопрос 1. Производная функции',
+              type: 'tts',
+              text: 'Производная функции в точке характеризует скорость изменения функции и равна пределу отношения приращения функции к приращению аргумента.'
+            },
+            {
+              id: 'q-2-2',
+              title: 'Вопрос 2. Теорема Пифагора',
+              type: 'tts',
+              text: 'В прямоугольном треугольнике квадрат длины гипотенузы равен сумме квадратов длин катетов.'
+            }
+          ]
+        }
+      ],
+      currentExamIdx: 0,
+      currentQuestionIdx: 0,
+      playbackSpeed: 1,
+      announceNumber: true,
+      isPlaying: false,
+
+      // Audio / Beep Detector State
+      isListening: false,
+      isCalibrating: false,
+      targetFreq: 1000,
+      tolerance: 150,
+      thresholdPct: 55, // 0..100% mapped to 0..255
+      minBeepDuration: 60, // ms
+      tapWindow: 1400, // ms
+
+      // Debounce & Counting State Machine
+      inBeep: false,
+      beepStartTime: 0,
+      beepRegisteredForHold: false,
+      beepCount: 0,
+      tapTimerId: null,
+      cooldownUntil: 0,
+
+      // Wake Lock
+      wakeLock: null
+    };
+
+    // Web Audio API handles
+    let audioCtx = null;
+    let analyser = null;
+    let micStream = null;
+    let freqData = null;
+    let animFrameId = null;
+
+    // Calibration tracking
+    let calPeakFreq = 1000;
+    let calPeakMag = 0;
+    let calIntervalId = null;
+
+    // DOM Elements
+    const audioPlayer = document.getElementById('audioPlayer');
+    const spectrumCanvas = document.getElementById('spectrumCanvas');
+    const ctx2d = spectrumCanvas.getContext('2d');
+
+    // =========================================================================
+    // UTILITY: TOAST & TIME FORMAT
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2200);
+    }
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    // =========================================================================
+    // CANVAS RESIZE HANDLER
+    // =========================================================================
+    function resizeCanvas() {
+      const rect = spectrumCanvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      spectrumCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      spectrumCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!state.isListening) drawIdleSpectrum();
+    }
+
+    function drawIdleSpectrum() {
+      const w = spectrumCanvas.clientWidth;
+      const h = spectrumCanvas.clientHeight;
+      ctx2d.clearRect(0, 0, w, h);
+      ctx2d.fillStyle = '#18181b';
+      const bars = 36;
+      const gap = 3;
+      const barW = (w - gap * (bars - 1)) / bars;
+      for (let i = 0; i < bars; i++) {
+        ctx2d.fillRect(i * (barW + gap), h - 4, barW, 4);
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // =========================================================================
+    // WEB AUDIO API: MICROPHONE & BEEP DETECTOR
+    // =========================================================================
+    async function toggleMicrophone() {
+      if (state.isListening) {
+        stopMicrophone();
+      } else {
+        await startMicrophone();
+      }
+    }
+
+    async function startMicrophone() {
+      try {
+        const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtxClass) {
+          showToast('Web Audio API не поддерживается в этом браузере');
+          return;
+        }
+
+        // Request microphone with all DSP filters disabled so headset beep passes cleanly
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+
+        audioCtx = new AudioCtxClass();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.2;
+        source.connect(analyser);
+
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        state.isListening = true;
+
+        updateMicUI();
+        showToast('Микрофон активен');
+        analyzeLoop();
+      } catch (err) {
+        console.error(err);
+        showToast('Нет доступа к микрофону (нужен HTTPS)');
+        stopMicrophone();
+      }
+    }
+
+    function stopMicrophone() {
+      state.isListening = false;
+      state.isCalibrating = false;
+      clearInterval(calIntervalId);
+      document.getElementById('calibrationBanner').classList.add('hidden');
+
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      analyser = null;
+      updateMicUI();
+      drawIdleSpectrum();
+      document.getElementById('peakFreqLabel').textContent = '— Гц';
+      document.getElementById('signalStrengthLabel').textContent = '0%';
+    }
+
+    function updateMicUI() {
+      const btn = document.getElementById('micToggleBtn');
+      const txt = document.getElementById('micBtnText');
+      const dot = document.getElementById('micDot');
+      const sub = document.getElementById('statusSubtitle');
+      const calBtn = document.getElementById('calibrateBtn');
+
+      if (state.isListening) {
+        btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+        btn.classList.add('bg-red-600/90', 'hover:bg-red-500');
+        txt.textContent = 'Остановить';
+        dot.classList.add('pulse-ring');
+        sub.textContent = 'Слушаю микрофон гарнитуры...';
+        sub.classList.replace('text-zinc-500', 'text-emerald-400');
+        calBtn.disabled = false;
+      } else {
+        btn.classList.remove('bg-red-600/90', 'hover:bg-red-500');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+        txt.textContent = 'Слушать микрофон';
+        dot.classList.remove('pulse-ring');
+        sub.textContent = 'Микрофон выключен';
+        sub.classList.replace('text-emerald-400', 'text-zinc-500');
+        calBtn.disabled = true;
+      }
+    }
+
+    function analyzeLoop() {
+      if (!state.isListening || !analyser || !audioCtx) return;
+
+      analyser.getByteFrequencyData(freqData);
+      const sampleRate = audioCtx.sampleRate;
+      const binSize = sampleRate / analyser.fftSize; // Hz per bin
+
+      // 1. Find overall peak frequency above 300Hz (to ignore low rumble)
+      const minOverallBin = Math.floor(300 / binSize);
+      const maxOverallBin = Math.min(freqData.length - 1, Math.ceil(4500 / binSize));
+      let overallPeakBin = minOverallBin;
+      let overallPeakMag = 0;
+
+      for (let i = minOverallBin; i <= maxOverallBin; i++) {
+        if (freqData[i] > overallPeakMag) {
+          overallPeakMag = freqData[i];
+          overallPeakBin = i;
+        }
+      }
+      const overallPeakFreq = Math.round(overallPeakBin * binSize);
+
+      // Calibration capture
+      if (state.isCalibrating && overallPeakMag > calPeakMag) {
+        calPeakMag = overallPeakMag;
+        calPeakFreq = overallPeakFreq;
+      }
+
+      // 2. Measure peak energy inside target frequency band [target - tol, target + tol]
+      const lowFreq = Math.max(100, state.targetFreq - state.tolerance);
+      const highFreq = Math.min(sampleRate / 2, state.targetFreq + state.tolerance);
+      const lowBin = Math.floor(lowFreq / binSize);
+      const highBin = Math.min(freqData.length - 1, Math.ceil(highFreq / binSize));
+
+      let targetBandMag = 0;
+      for (let i = lowBin; i <= highBin; i++) {
+        if (freqData[i] > targetBandMag) {
+          targetBandMag = freqData[i];
+        }
+      }
+
+      const signalPct = Math.round((targetBandMag / 255) * 100);
+      document.getElementById('peakFreqLabel').textContent = overallPeakMag > 25 ? `${overallPeakFreq} Гц` : '— Гц';
+      document.getElementById('signalStrengthLabel').textContent = `${signalPct}%`;
+
+      // 3. Draw minimalist FFT spectrum (300Hz - 4200Hz)
+      drawSpectrum(binSize, lowFreq, highFreq, targetBandMag);
+
+      // 4. Beep Detection State Machine (skip during calibration)
+      const now = performance.now();
+      if (!state.isCalibrating && now > state.cooldownUntil) {
+        const thresholdVal = (state.thresholdPct / 100) * 255;
+        const releaseVal = thresholdVal * 0.72; // hysteresis to prevent chatter
+
+        if (!state.inBeep && targetBandMag >= thresholdVal) {
+          state.inBeep = true;
+          state.beepStartTime = now;
+          state.beepRegisteredForHold = false;
+        } else if (state.inBeep) {
+          if (!state.beepRegisteredForHold && (now - state.beepStartTime >= state.minBeepDuration)) {
+            state.beepRegisteredForHold = true;
+            registerSingleBeep();
+          }
+          if (targetBandMag < releaseVal) {
+            state.inBeep = false;
+            state.beepRegisteredForHold = false;
+          }
+        }
+      }
+
+      animFrameId = requestAnimationFrame(analyzeLoop);
+    }
+
+    function drawSpectrum(binSize, lowFreq, highFreq, targetBandMag) {
+      const w = spectrumCanvas.clientWidth;
+      const h = spectrumCanvas.clientHeight;
+      ctx2d.clearRect(0, 0, w, h);
+
+      const minF = 300;
+      const maxF = 4200;
+      const bars = 40;
+      const gap = 2;
+      const barW = (w - gap * (bars - 1)) / bars;
+
+      // Draw target frequency zone highlight
+      const zoneX1 = Math.max(0, ((lowFreq - minF) / (maxF - minF)) * w);
+      const zoneX2 = Math.min(w, ((highFreq - minF) / (maxF - minF)) * w);
+      ctx2d.fillStyle = 'rgba(16, 185, 129, 0.12)';
+      ctx2d.fillRect(zoneX1, 0, Math.max(2, zoneX2 - zoneX1), h);
+
+      // Draw threshold line
+      const threshY = h - (state.thresholdPct / 100) * h;
+      ctx2d.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx2d.lineWidth = 1;
+      ctx2d.setLineDash([3, 3]);
+      ctx2d.beginPath();
+      ctx2d.moveTo(0, threshY);
+      ctx2d.lineTo(w, threshY);
+      ctx2d.stroke();
+      ctx2d.setLineDash([]);
+
+      // Draw frequency bars
+      for (let i = 0; i < bars; i++) {
+        const fStart = minF + (i / bars) * (maxF - minF);
+        const fEnd = minF + ((i + 1) / bars) * (maxF - minF);
+        const bStart = Math.floor(fStart / binSize);
+        const bEnd = Math.min(freqData.length - 1, Math.ceil(fEnd / binSize));
+
+        let maxVal = 0;
+        for (let b = bStart; b <= bEnd; b++) {
+          if (freqData[b] > maxVal) maxVal = freqData[b];
+        }
+
+        const barH = Math.max(2, (maxVal / 255) * (h - 4));
+        const inZone = fEnd >= lowFreq && fStart <= highFreq;
+        const aboveThresh = (maxVal / 255) * 100 >= state.thresholdPct;
+
+        if (inZone && aboveThresh) {
+          ctx2d.fillStyle = '#10b981';
+        } else if (inZone) {
+          ctx2d.fillStyle = '#065f46';
+        } else {
+          ctx2d.fillStyle = '#27272a';
+        }
+
+        ctx2d.fillRect(i * (barW + gap), h - barH, barW, barH);
+      }
+    }
+
+    // =========================================================================
+    // CALIBRATION (3 SECONDS)
+    // =========================================================================
+    function startCalibration() {
+      if (!state.isListening || state.isCalibrating) return;
+
+      state.isCalibrating = true;
+      calPeakFreq = state.targetFreq;
+      calPeakMag = 0;
+
+      const banner = document.getElementById('calibrationBanner');
+      const timerEl = document.getElementById('calibrationTimer');
+      banner.classList.remove('hidden');
+
+      let remaining = 3.0;
+      timerEl.textContent = '3.0с';
+
+      calIntervalId = setInterval(() => {
+        remaining -= 0.1;
+        if (remaining <= 0) {
+          clearInterval(calIntervalId);
+          state.isCalibrating = false;
+          banner.classList.add('hidden');
+
+          if (calPeakMag >= 40) {
+            const clampedFreq = Math.min(4000, Math.max(300, Math.round(calPeakFreq / 25) * 25));
+            const optimalThresh = Math.min(90, Math.max(25, Math.round(((calPeakMag * 0.68) / 255) * 100)));
+
+            state.targetFreq = clampedFreq;
+            state.thresholdPct = optimalThresh;
+            syncSettingsUI();
+            showToast(`Калибровка: ${clampedFreq} Гц, порог ${optimalThresh}%`);
+          } else {
+            showToast('Сигнал слишком тихий, попробуйте ещё раз');
+          }
+        } else {
+          timerEl.textContent = `${remaining.toFixed(1)}с`;
+        }
+      }, 100);
+    }
+
+    // =========================================================================
+    // BEEP COUNTING & ACTION TRIGGERING
+    // =========================================================================
+    function registerSingleBeep() {
+      state.beepCount = Math.min(3, state.beepCount + 1);
+      updateBeepDots(state.beepCount);
+
+      clearTimeout(state.tapTimerId);
+      state.tapTimerId = setTimeout(() => {
+        const count = state.beepCount;
+        state.beepCount = 0;
+        state.cooldownUntil = performance.now() + 450;
+        executeBeepAction(count);
+        setTimeout(() => updateBeepDots(0), 500);
+      }, state.tapWindow);
+    }
+
+    function simulateBeeps(count) {
+      clearTimeout(state.tapTimerId);
+      state.beepCount = 0;
+      updateBeepDots(count);
+      executeBeepAction(count);
+      setTimeout(() => updateBeepDots(0), 650);
+    }
+
+    function updateBeepDots(count) {
+      for (let i = 1; i <= 3; i++) {
+        const dot = document.getElementById(`beepDot${i}`);
+        if (i <= count) {
+          dot.classList.remove('border-zinc-800', 'bg-black', 'text-zinc-600');
+          dot.classList.add('border-emerald-500', 'bg-emerald-500/20', 'text-emerald-300', 'scale-110');
+        } else {
+          dot.classList.remove('border-emerald-500', 'bg-emerald-500/20', 'text-emerald-300', 'scale-110');
+          dot.classList.add('border-zinc-800', 'bg-black', 'text-zinc-600');
+        }
+      }
+    }
+
+    function executeBeepAction(count) {
+      if (state.exams.length === 0) return;
+
+      if (count === 1) {
+        // 1 Beep: Next question in current exam (loop to 1st)
+        const exam = state.exams[state.currentExamIdx];
+        if (!exam || exam.questions.length === 0) {
+          showToast('В этой контрольной нет вопросов');
+          return;
+        }
+        state.currentQuestionIdx = (state.currentQuestionIdx + 1) % exam.questions.length;
+        showToast(`1 писк → Вопрос ${state.currentQuestionIdx + 1}`);
+        playCurrentQuestion(true);
+      } else if (count === 2) {
+        // 2 Beeps: Restart current question from 0:00
+        showToast('2 писка → Сначала');
+        playCurrentQuestion(true);
+      } else if (count >= 3) {
+        // 3 Beeps: Next exam (loop to 1st), play 1st question
+        state.currentExamIdx = (state.currentExamIdx + 1) % state.exams.length;
+        state.currentQuestionIdx = 0;
+        const nextExam = state.exams[state.currentExamIdx];
+        showToast(`3 писка → ${nextExam.name}`);
+        renderExamsAndQuestions();
+        playCurrentQuestion(true);
+      }
+    }
+
+    // =========================================================================
+    // PLAYBACK ENGINE (AUDIO FILES + RUSSIAN TTS)
+    // =========================================================================
+    function stopAllPlayback() {
+      audioPlayer.pause();
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      state.isPlaying = false;
+      updatePlaybackUI();
+    }
+
+    function playCurrentQuestion(fromStart = false) {
+      const exam = state.exams[state.currentExamIdx];
+      if (!exam || exam.questions.length === 0) {
+        stopAllPlayback();
+        updateNowPlayingUI();
+        return;
+      }
+
+      if (state.currentQuestionIdx >= exam.questions.length) {
+        state.currentQuestionIdx = 0;
+      }
+
+      const q = exam.questions[state.currentQuestionIdx];
+      stopAllPlayback();
+      state.isPlaying = true;
+      updateNowPlayingUI();
+      updatePlaybackUI();
+      renderQuestionsList();
+
+      const startContent = () => {
+        if (!state.isPlaying) return;
+
+        if (q.type === 'audio' && q.url) {
+          if (audioPlayer.src !== q.url) {
+            audioPlayer.src = q.url;
+          }
+          if (fromStart) {
+            audioPlayer.currentTime = 0;
+          }
+          audioPlayer.playbackRate = state.playbackSpeed;
+          audioPlayer.play().catch(err => {
+            console.error(err);
+            showToast('Нажмите «Воспроизвести» для старта на iOS');
+            state.isPlaying = false;
+            updatePlaybackUI();
+          });
+        } else {
+          // Play via Russian SpeechSynthesis
+          speakRussian(q.text || q.title, state.playbackSpeed, () => {
+            state.isPlaying = false;
+            updatePlaybackUI();
+          });
+        }
+      };
+
+      if (state.announceNumber && 'speechSynthesis' in window) {
+        const announceText = `${exam.name}, вопрос ${state.currentQuestionIdx + 1}`;
+        speakRussian(announceText, Math.min(1.4, state.playbackSpeed + 0.1), startContent);
+      } else {
+        startContent();
+      }
+    }
+
+    function speakRussian(text, rate, onEndCallback) {
+      if (!('speechSynthesis' in window)) {
+        if (onEndCallback) onEndCallback();
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ru-RU';
+      utter.rate = rate;
+
+      // Pick Russian voice if available
+      const voices = window.speechSynthesis.getVoices();
+      const ruVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ru'));
+      if (ruVoice) utter.voice = ruVoice;
+
+      utter.onend = () => {
+        if (onEndCallback) onEndCallback();
+      };
+      utter.onerror = () => {
+        if (onEndCallback) onEndCallback();
+      };
+      window.speechSynthesis.speak(utter);
+    }
+
+    function togglePlayPause() {
+      const exam = state.exams[state.currentExamIdx];
+      if (!exam || exam.questions.length === 0) {
+        showToast('Добавьте хотя бы один вопрос');
+        return;
+      }
+      const q = exam.questions[state.currentQuestionIdx];
+
+      if (state.isPlaying) {
+        stopAllPlayback();
+      } else {
+        if (q.type === 'audio' && audioPlayer.src === q.url && audioPlayer.currentTime > 0 && !audioPlayer.ended) {
+          state.isPlaying = true;
+          audioPlayer.playbackRate = state.playbackSpeed;
+          audioPlayer.play().catch(() => {});
+          updatePlaybackUI();
+        } else {
+          playCurrentQuestion(true);
+        }
+      }
+    }
+
+    function setSpeed(speed) {
+      state.playbackSpeed = speed;
+      audioPlayer.playbackRate = speed;
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        const s = parseFloat(btn.dataset.speed);
+        if (s === speed) {
+          btn.className = 'speed-btn px-2 py-1 rounded-xl text-[11px] font-mono border border-emerald-500/60 bg-emerald-500/15 text-emerald-300';
+        } else {
+          btn.className = 'speed-btn px-2 py-1 rounded-xl text-[11px] font-mono border border-zinc-800 bg-black text-zinc-400';
+        }
+      });
+    }
+
+    audioPlayer.addEventListener('timeupdate', () => {
+      const cur = audioPlayer.currentTime || 0;
+      const dur = audioPlayer.duration || 0;
+      document.getElementById('audioCurrentTime').textContent = formatTime(cur);
+      document.getElementById('audioDuration').textContent = formatTime(dur);
+      const pct = dur > 0 ? (cur / dur) * 100 : 0;
+      document.getElementById('audioProgressBar').style.width = `${pct}%`;
+    });
+
+    audioPlayer.addEventListener('ended', () => {
+      state.isPlaying = false;
+      updatePlaybackUI();
+    });
+
+    function updateNowPlayingUI() {
+      const exam = state.exams[state.currentExamIdx];
+      const q = exam && exam.questions[state.currentQuestionIdx];
+      document.getElementById('nowPlayingExam').textContent = exam ? exam.name : 'Нет контрольных';
+      document.getElementById('nowPlayingTitle').textContent = q ? q.title : 'Нет вопросов';
+
+      if (!q || q.type !== 'audio') {
+        document.getElementById('audioProgressBar').style.width = '0%';
+        document.getElementById('audioCurrentTime').textContent = '0:00';
+        document.getElementById('audioDuration').textContent = q ? 'TTS' : '0:00';
+      }
+    }
+
+    function updatePlaybackUI() {
+      const playIcon = document.getElementById('playIcon');
+      const pauseIcon = document.getElementById('pauseIcon');
+      const label = document.getElementById('playPauseLabel');
+      const badge = document.getElementById('playbackStateBadge');
+
+      if (state.isPlaying) {
+        playIcon.classList.add('hidden');
+        pauseIcon.classList.remove('hidden');
+        label.textContent = 'Пауза';
+        badge.textContent = 'Играет';
+        badge.className = 'shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/15 border border-emerald-500/40 text-emerald-300';
+      } else {
+        playIcon.classList.remove('hidden');
+        pauseIcon.classList.add('hidden');
+        label.textContent = 'Воспроизвести';
+        badge.textContent = 'Пауза';
+        badge.className = 'shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-zinc-800 text-zinc-400';
+      }
+    }
+
+    // =========================================================================
+    // EXAM & QUESTION MANAGER
+    // =========================================================================
+    function renderExamsAndQuestions() {
+      const tabsEl = document.getElementById('examTabs');
+      tabsEl.innerHTML = '';
+
+      state.exams.forEach((exam, idx) => {
+        const isActive = idx === state.currentExamIdx;
+        const btn = document.createElement('button');
+        btn.className = isActive
+          ? 'shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-emerald-600 text-white transition'
+          : 'shrink-0 px-3.5 py-2 rounded-2xl text-xs font-medium bg-zinc-900 border border-zinc-800 text-zinc-400 transition';
+        btn.textContent = `${exam.name} (${exam.questions.length})`;
+        btn.onclick = () => {
+          state.currentExamIdx = idx;
+          state.currentQuestionIdx = 0;
+          stopAllPlayback();
+          renderExamsAndQuestions();
+          updateNowPlayingUI();
+        };
+        tabsEl.appendChild(btn);
+      });
+
+      renderQuestionsList();
+      updateNowPlayingUI();
+    }
+
+    function renderQuestionsList() {
+      const listEl = document.getElementById('questionsList');
+      listEl.innerHTML = '';
+
+      const exam = state.exams[state.currentExamIdx];
+      if (!exam || exam.questions.length === 0) {
+        listEl.innerHTML = '<div class="text-center py-6 text-xs text-zinc-500">Загрузите аудиофайлы или добавьте текстовый вопрос</div>';
+        return;
+      }
+
+      exam.questions.forEach((q, idx) => {
+        const isCurrent = idx === state.currentQuestionIdx;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between gap-2 p-2.5 rounded-2xl border transition cursor-pointer ${
+          isCurrent
+            ? 'bg-emerald-500/10 border-emerald-500/40'
+            : 'bg-black/70 border-[#1f1f1f] hover:border-zinc-700'
+        }`;
+
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-2.5 min-w-0 flex-1';
+        left.onclick = () => {
+          state.currentQuestionIdx = idx;
+          playCurrentQuestion(true);
+        };
+
+        const num = document.createElement('span');
+        num.className = `w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-semibold ${
+          isCurrent ? 'bg-emerald-500 text-black' : 'bg-zinc-900 text-zinc-400'
+        }`;
+        num.textContent = idx + 1;
+
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        const title = document.createElement('div');
+        title.className = `text-xs font-medium truncate ${isCurrent ? 'text-white' : 'text-zinc-300'}`;
+        title.textContent = q.title;
+
+        const meta = document.createElement('div');
+        meta.className = 'text-[10px] text-zinc-500';
+        meta.textContent = q.type === 'audio' ? 'Аудиофайл' : 'Текст (озвучка)';
+
+        info.appendChild(title);
+        info.appendChild(meta);
+        left.appendChild(num);
+        left.appendChild(info);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'p-1.5 rounded-xl text-zinc-600 hover:text-red-400 active:scale-90 transition';
+        delBtn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (q.url) URL.revokeObjectURL(q.url);
+          exam.questions.splice(idx, 1);
+          if (state.currentQuestionIdx >= exam.questions.length) {
+            state.currentQuestionIdx = Math.max(0, exam.questions.length - 1);
+          }
+          renderExamsAndQuestions();
+        };
+
+        row.appendChild(left);
+        row.appendChild(delBtn);
+        listEl.appendChild(row);
+      });
+    }
+
+    // Upload multiple audio files with natural filename sorting
+    document.getElementById('audioUploadInput').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      files.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true, sensitivity: 'base' }));
+
+      const exam = state.exams[state.currentExamIdx];
+      files.forEach(file => {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '');
+        exam.questions.push({
+          id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          title: cleanName,
+          type: 'audio',
+          url: URL.createObjectURL(file)
+        });
+      });
+
+      e.target.value = '';
+      renderExamsAndQuestions();
+      showToast(`Добавлено файлов: ${files.length}`);
+    });
+
+    // Add / Delete Exams
+    document.getElementById('addExamBtn').addEventListener('click', () => {
+      const nextNum = state.exams.length + 1;
+      state.exams.push({
+        id: 'exam-' + Date.now(),
+        name: `Контрольная ${nextNum}`,
+        questions: []
+      });
+      state.currentExamIdx = state.exams.length - 1;
+      state.currentQuestionIdx = 0;
+      stopAllPlayback();
+      renderExamsAndQuestions();
+      showToast(`Создана Контрольная ${nextNum}`);
+    });
+
+    document.getElementById('deleteExamBtn').addEventListener('click', () => {
+      if (state.exams.length <= 1) {
+        showToast('Должна остаться хотя бы одна контрольная');
+        return;
+      }
+      const removed = state.exams.splice(state.currentExamIdx, 1)[0];
+      removed.questions.forEach(q => { if (q.url) URL.revokeObjectURL(q.url); });
+      state.currentExamIdx = Math.max(0, state.currentExamIdx - 1);
+      state.currentQuestionIdx = 0;
+      stopAllPlayback();
+      renderExamsAndQuestions();
+      showToast(`Удалена: ${removed.name}`);
+    });
+
+    // Add Text Question
+    document.getElementById('toggleAddTextBtn').addEventListener('click', () => {
+      document.getElementById('addTextForm').classList.toggle('hidden');
+    });
+    document.getElementById('cancelAddTextBtn').addEventListener('click', () => {
+      document.getElementById('addTextForm').classList.add('hidden');
+    });
+    document.getElementById('saveTextQBtn').addEventListener('click', () => {
+      const titleInput = document.getElementById('newQTitle');
+      const textInput = document.getElementById('newQText');
+      const exam = state.exams[state.currentExamIdx];
+      const text = textInput.value.trim();
+      if (!text) {
+        showToast('Введите текст ответа');
+        return;
+      }
+      const title = titleInput.value.trim() || `Вопрос ${exam.questions.length + 1}`;
+      exam.questions.push({
+        id: 'q-' + Date.now(),
+        title,
+        type: 'tts',
+        text
+      });
+      titleInput.value = '';
+      textInput.value = '';
+      document.getElementById('addTextForm').classList.add('hidden');
+      renderExamsAndQuestions();
+      showToast('Текстовый вопрос добавлен');
+    });
+
+    // =========================================================================
+    // STEALTH / PURE BLACK SCREEN MODE + WAKE LOCK
+    // =========================================================================
+    const stealthOverlay = document.getElementById('stealthOverlay');
+    const stealthHint = document.getElementById('stealthHint');
+    let stealthHintTimer = null;
+    let longPressTimer = null;
+    let tapCount = 0;
+    let tapResetTimer = null;
+
+    async function enterStealthMode() {
+      stealthOverlay.classList.remove('hidden');
+      stealthOverlay.classList.add('flex');
+      stealthHint.style.opacity = '1';
+
+      clearTimeout(stealthHintTimer);
+      stealthHintTimer = setTimeout(() => {
+        stealthHint.style.opacity = '0';
+      }, 3000);
+
+      if ('wakeLock' in navigator) {
+        try {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+        } catch (err) {
+          console.log('WakeLock unavailable:', err);
+        }
+      }
+    }
+
+    function exitStealthMode() {
+      stealthOverlay.classList.add('hidden');
+      stealthOverlay.classList.remove('flex');
+      clearTimeout(longPressTimer);
+      clearTimeout(tapResetTimer);
+      tapCount = 0;
+
+      if (state.wakeLock) {
+        state.wakeLock.release().catch(() => {});
+        state.wakeLock = null;
+      }
+    }
+
+    // Long press (2s) or triple tap to exit stealth
+    function handleStealthDown() {
+      clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(() => {
+        exitStealthMode();
+        showToast('Выход из чёрного экрана');
+      }, 2000);
+
+      tapCount++;
+      clearTimeout(tapResetTimer);
+      if (tapCount >= 3) {
+        exitStealthMode();
+        showToast('Выход из чёрного экрана');
+      } else {
+        tapResetTimer = setTimeout(() => { tapCount = 0; }, 600);
+      }
+    }
+
+    function handleStealthUp() {
+      clearTimeout(longPressTimer);
+    }
+
+    stealthOverlay.addEventListener('touchstart', handleStealthDown, { passive: true });
+    stealthOverlay.addEventListener('touchend', handleStealthUp, { passive: true });
+    stealthOverlay.addEventListener('touchcancel', handleStealthUp, { passive: true });
+    stealthOverlay.addEventListener('mousedown', handleStealthDown);
+    stealthOverlay.addEventListener('mouseup', handleStealthUp);
+
+    // =========================================================================
+    // SETTINGS & EVENT WIRING
+    // =========================================================================
+    function syncSettingsUI() {
+      document.getElementById('inputTargetFreq').value = state.targetFreq;
+      document.getElementById('valTargetFreq').textContent = `${state.targetFreq} Гц`;
+
+      document.getElementById('inputTolerance').value = state.tolerance;
+      document.getElementById('valTolerance').textContent = `${state.tolerance} Гц`;
+
+      document.getElementById('targetFreqBadge').textContent = `${state.targetFreq} ±${state.tolerance} Гц`;
+
+      document.getElementById('inputThreshold').value = state.thresholdPct;
+      document.getElementById('valThreshold').textContent = `${state.thresholdPct}%`;
+
+      document.getElementById('inputMinDur').value = state.minBeepDuration;
+      document.getElementById('valMinDur').textContent = `${state.minBeepDuration} мс`;
+
+      document.getElementById('inputTapWindow').value = state.tapWindow;
+      document.getElementById('valTapWindow').textContent = `${state.tapWindow} мс`;
+    }
+
+    document.getElementById('inputTargetFreq').addEventListener('input', (e) => {
+      state.targetFreq = parseInt(e.target.value, 10);
+      syncSettingsUI();
+    });
+    document.getElementById('inputTolerance').addEventListener('input', (e) => {
+      state.tolerance = parseInt(e.target.value, 10);
+      syncSettingsUI();
+    });
+    document.getElementById('inputThreshold').addEventListener('input', (e) => {
+      state.thresholdPct = parseInt(e.target.value, 10);
+      syncSettingsUI();
+    });
+    document.getElementById('inputMinDur').addEventListener('input', (e) => {
+      state.minBeepDuration = parseInt(e.target.value, 10);
+      syncSettingsUI();
+    });
+    document.getElementById('inputTapWindow').addEventListener('input', (e) => {
+      state.tapWindow = parseInt(e.target.value, 10);
+      syncSettingsUI();
+    });
+
+    document.getElementById('toggleSettingsBtn').addEventListener('click', () => {
+      document.getElementById('settingsPanel').classList.toggle('hidden');
+      document.getElementById('settingsChevron').classList.toggle('rotate-180');
+    });
+
+    document.getElementById('micToggleBtn').addEventListener('click', toggleMicrophone);
+    document.getElementById('calibrateBtn').addEventListener('click', startCalibration);
+    document.getElementById('stealthBtn').addEventListener('click', enterStealthMode);
+    document.getElementById('playPauseBtn').addEventListener('click', togglePlayPause);
+    document.getElementById('restartBtn').addEventListener('click', () => playCurrentQuestion(true));
+    document.getElementById('nextBtn').addEventListener('click', () => simulateBeeps(1));
+    document.getElementById('announceToggle').addEventListener('change', (e) => {
+      state.announceNumber = e.target.checked;
+    });
+
+    // Init
+    window.addEventListener('load', () => {
+      resizeCanvas();
+      syncSettingsUI();
+      renderExamsAndQuestions();
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+      }
+    });
+  </script>
+</body>
+</html>
